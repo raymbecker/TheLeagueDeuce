@@ -1,0 +1,45 @@
+name: TLD V3.23 keeper gate isolated emulator audit
+on:
+  push:
+    branches:
+      - audit/firebase-v3-23-2026-12-31
+    paths:
+      - '.github/workflows/tld-v323-keeper-audit.yml'
+      - 'audit/prepare-v323-keeper-audit.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  keeper-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Restore synthetic-only isolated security suite
+        run: |
+          set -euo pipefail
+          mkdir -p audit-work
+          base64 -d audit/security-suite.tar.xz.b64 | tar -xJ -C audit-work
+          test -f audit-work/FIRESTORE-RULES-V3.txt
+          test -f audit-work/tests/firestore-emulator-security.mjs
+      - name: Prepare keeper deadline and verification gate
+        run: |
+          set -euo pipefail
+          mkdir -p audit-work/tools/security
+          cp audit/prepare-v323-keeper-audit.py audit-work/tools/security/prepare-v323-keeper-audit.py
+          python3 audit-work/tools/security/prepare-v323-keeper-audit.py
+      - name: Install dependencies for demo emulator only
+        working-directory: audit-work
+        run: npm install --no-audit --no-fund
+      - name: Test actual authorization in isolated demo emulator
+        working-directory: audit-work
+        env:
+          CI: 'true'
+        run: npm run test:rules
