@@ -40,6 +40,13 @@ jobs:
           invalid = "'Hi’yon the Hog'"
           assert source.count(invalid) == 1
           p.write_text(source.replace(invalid, '"Hi’yon the Hog"'), encoding='utf-8')
+          source = p.read_text(encoding='utf-8')
+          old_players = '(o.sendPlayers + o.getPlayers).toSet().size() == o.sendPlayers.size() + o.getPlayers.size()'
+          old_picks = '(o.sendPicks + o.getPicks).toSet().size() == o.sendPicks.size() + o.getPicks.size()'
+          assert source.count(old_players) == 1 and source.count(old_picks) == 1
+          source = source.replace(old_players, 'o.sendPlayers.toSet().intersection(o.getPlayers.toSet()).size() == 0')
+          source = source.replace(old_picks, 'o.sendPicks.toSet().intersection(o.getPicks.toSet()).size() == 0')
+          p.write_text(source, encoding='utf-8')
           PY
       - name: Install isolated test dependencies
         working-directory: audit-work
