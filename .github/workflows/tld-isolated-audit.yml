@@ -30,6 +30,17 @@ jobs:
           base64 -d audit/security-suite.tar.xz.b64 | tar -xJ -C audit-work
           test -f audit-work/firebase.emulator.test.json
           test -f audit-work/tests/firestore-emulator-security.mjs
+      - name: Fix team-name quoting in staged rules
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('audit-work/FIRESTORE-RULES-V3.txt')
+          source = p.read_text(encoding='utf-8')
+          invalid = "'Hi’yon the Hog'"
+          assert source.count(invalid) == 1
+          p.write_text(source.replace(invalid, '"Hi’yon the Hog"'), encoding='utf-8')
+          PY
       - name: Install isolated test dependencies
         working-directory: audit-work
         run: npm install --no-audit --no-fund
