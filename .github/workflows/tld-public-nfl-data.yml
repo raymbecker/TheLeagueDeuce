@@ -1,0 +1,75 @@
+name: TLD 2026 public NFL data snapshot
+on:
+  push:
+    branches:
+      - audit/firebase-v3-15-2026-12-31
+    paths:
+      - '.github/workflows/tld-public-nfl-data.yml'
+permissions:
+  contents: read
+jobs:
+  public-feed-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download ONLY public nflverse data; no private league content
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p nfl-data
+          base=https://github.com/nflverse/nflverse-data/releases/download
+          curl -fLsS --retry 3 --max-time 300 -o nfl-data/player.csv "$base/stats_player/stats_player_week_2026.csv"
+          curl -fLsS --retry 3 --max-time 300 -o nfl-data/team.csv "$base/stats_team/stats_team_week_2026.csv"
+          curl -fLsS --retry 3 --max-time 300 -o nfl-data/pbp.csv.gz "$base/pbp/play_by_play_2026.csv.gz"
+          curl -fLsS --retry 3 --max-time 300 -o nfl-data/games.csv "$base/schedules/games.csv"
+          wc -c nfl-data/*
+      - name: Audit fields and Week 16/17 availability (no salary changes)
+        shell: bash
+        run: |
+          python - <<'PY'
+          import csv,gzip,json
+          from pathlib import Path
+          from collections import Counter
+          root=Path('nfl-data')
+          report={'season':2026,'officialKeeperValuesAllowed':False,'sources':{},'checks':[]}
+          for name in ('player','team','pbp','games'):
+              path=root/('pbp.csv.gz' if name=='pbp' else name+'.csv')
+              op=gzip.open if name=='pbp' else open
+              counts=Counter()
+              with op(path,'rt',encoding='utf-8-sig',newline='') as f:
+                  rdr=csv.DictReader(f); cols=rdr.fieldnames or []
+                  for row in rdr:
+                      if row.get('season')=='2026' and ((row.get('game_type')=='REG') if name=='games' else (row.get('season_type')=='REG')):
+                          counts[str(row.get('week'))]+=1
+              report['sources'][name]={'bytes':path.stat().st_size,'columns':cols,'weekCounts':dict(counts)}
+              print(name,'bytes',path.stat().st_size,'week16',counts['16'],'week17',counts['17'])
+          required={
+              'player':{'season','season_type','week','position','passing_yards','receptions','fg_made_distance','pat_made'},
+              'team':{'season','season_type','week','team','passing_yards','rushing_yards','sack_yards_lost'},
+              'pbp':{'season','season_type','week','defteam','fourth_down_failed','punt_blocked'}
+          }
+          missing={n:sorted(cols-set(report['sources'][n]['columns'])) for n,cols in required.items()}
+          print('MISSING_REQUIRED_FIELDS',json.dumps(missing))
+          report['missingRequiredFields']=missing
+          completed=Counter();pending=Counter()
+          with (root/'games.csv').open(encoding='utf-8-sig',newline='') as f:
+              for g in csv.DictReader(f):
+                  if g.get('season')=='2026' and g.get('game_type')=='REG' and (g.get('week') or '').isdigit() and int(g['week'])<=17:
+                      (completed if g.get('home_score','').strip() and g.get('away_score','').strip() else pending)[g['week']]+=1
+          report['completedGamesByWeek']=dict(completed);report['pendingGamesByWeek']=dict(pending)
+          print('SCHEDULE',json.dumps({'completed':dict(completed),'pending':dict(pending)}))
+          (root/'public-feed-audit.json').write_text(json.dumps(report,indent=2))
+          assert not any(missing.values()), 'Source fields missing: cannot certify fantasy calculations'
+          PY
+      - name: Upload temporary public NFL input snapshot for LOCAL private audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nflverse-2026-public-inputs
+          path: nfl-data/
+          retention-days: 1
+          compression-level: 6
