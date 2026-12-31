@@ -1,0 +1,43 @@
+name: TLD isolated Firestore rules audit
+on:
+  push:
+    branches:
+      - audit/firebase-v3-15-2026-12-31
+    paths:
+      - '.github/workflows/tld-isolated-audit.yml'
+      - 'audit/security-suite.tar.xz.b64'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restore synthetic-only test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-work
+          base64 -d audit/security-suite.tar.xz.b64 | tar -xJ -C audit-work
+          test -f audit-work/firebase.emulator.test.json
+          test -f audit-work/tests/firestore-emulator-security.mjs
+      - name: Install isolated test dependencies
+        working-directory: audit-work
+        run: npm install --no-audit --no-fund
+      - name: Static security-rule checks
+        working-directory: audit-work
+        run: python3 tests/test_rules_static.py
+      - name: Verify Firestore authorization in local demo emulator
+        working-directory: audit-work
+        env:
+          CI: 'true'
+        run: npm run test:rules
