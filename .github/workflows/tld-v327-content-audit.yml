@@ -1,0 +1,50 @@
+name: TLD V3.27 isolated commissioner content rules audit
+on:
+  push:
+    branches:
+      - audit/firebase-v3-27-league-content
+    paths:
+      - '.github/workflows/tld-v327-content-audit.yml'
+      - 'audit/prepare-v327-content.py'
+      - 'audit/test-v327-site-pages.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  content-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Restore synthetic Firestore audit kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-work
+          base64 -d audit/security-suite.tar.xz.b64 | tar -xJ -C audit-work
+          test -f audit-work/FIRESTORE-RULES-V3.txt
+      - name: Prepare EXACT V3.27 staged rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p audit-work/tools/security
+          cp audit/prepare-v323-keeper-audit.py audit-work/tools/security/
+          python3 audit-work/tools/security/prepare-v323-keeper-audit.py
+          python3 audit/prepare-v326-owner-invites.py
+          python3 audit/prepare-v327-content.py
+          cp audit/test-v327-site-pages.mjs audit-work/tests/
+      - name: Install demo-only test dependencies
+        working-directory: audit-work
+        run: npm install --no-audit --no-fund
+      - name: Run commissioner content security tests
+        working-directory: audit-work
+        env:
+          CI: 'true'
+        run: npx firebase emulators:exec --config firebase.emulator.test.json --only firestore --project demo-tld-keeper-security "node tests/test-v327-site-pages.mjs"
